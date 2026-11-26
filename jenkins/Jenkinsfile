@@ -16,6 +16,7 @@ pipeline {
         stage('Checkout Frontend') {
             steps {
                 dir('frontend') {
+                    deleteDir()
                     git branch: 'master',
                         url: 'https://github.com/ninhdn93/devops-bootcamp-todolist-frontend.git'
                 }
@@ -25,6 +26,7 @@ pipeline {
         stage('Checkout Backend') {
             steps {
                 dir('backend') {
+                    deleteDir()
                     git branch: 'master',
                         url: 'https://github.com/ninhdn93/devops-bootcamp-todolist-backend-api.git'
                 }
@@ -50,6 +52,24 @@ pipeline {
                     sh 'npm ci'
                     sh 'npm run build'
                 }
+            }
+        }
+
+        stage('Dependency Security Scan') {
+            steps {
+                dir('frontend') {
+                    echo 'Running Frontend dependency security audit...'
+                    sh 'npm audit --include=dev --audit-level=low'
+                    echo 'Frontend dependency security audit PASSED.'
+                }
+
+                dir('backend') {
+                    echo 'Running Backend dependency security audit...'
+                    sh 'npm audit --include=dev --audit-level=low'
+                    echo 'Backend dependency security audit PASSED.'
+                }
+
+                echo 'DEPENDENCY SECURITY GATE PASSED.'
             }
         }
 
@@ -86,6 +106,121 @@ pipeline {
 
                     echo 'Backend automated tests PASSED.'
                 }
+            }
+        }
+
+        stage('Docker Image Build') {
+            steps {
+                script {
+                    dir('backend') {
+                        env.BACKEND_GIT_SHA = sh(
+                            script: 'git rev-parse HEAD',
+                            returnStdout: true
+                        ).trim()
+
+                        env.BACKEND_IMAGE = "capstone-backend:${env.BACKEND_GIT_SHA}"
+                    }
+
+                    dir('frontend') {
+                        env.FRONTEND_GIT_SHA = sh(
+                            script: 'git rev-parse HEAD',
+                            returnStdout: true
+                        ).trim()
+
+                        env.FRONTEND_IMAGE = "capstone-frontend:${env.FRONTEND_GIT_SHA}"
+                    }
+
+                    echo "Backend image: ${env.BACKEND_IMAGE}"
+                    echo "Frontend image: ${env.FRONTEND_IMAGE}"
+                }
+
+                dir('backend') {
+                    echo 'Building Backend Docker image...'
+
+                    sh '''
+                        docker build \
+                            --pull \
+                            --progress=plain \
+                            --label "org.opencontainers.image.revision=$BACKEND_GIT_SHA" \
+                            -t "$BACKEND_IMAGE" \
+                            .
+                    '''
+                }
+
+                dir('frontend') {
+                    echo 'Building Frontend Docker image...'
+
+                    sh '''
+                        docker build \
+                            --pull \
+                            --progress=plain \
+                            --label "org.opencontainers.image.revision=$FRONTEND_GIT_SHA" \
+                            -t "$FRONTEND_IMAGE" \
+                            .
+                    '''
+                }
+
+                sh '''
+                    docker image inspect "$BACKEND_IMAGE" \
+                        --format 'Backend: ID={{.Id}} User={{.Config.User}}'
+
+                    docker image inspect "$FRONTEND_IMAGE" \
+                        --format 'Frontend: ID={{.Id}} User={{.Config.User}}'
+                '''
+
+                echo 'DOCKER IMAGE BUILD PASSED.'
+            }
+        }
+
+        stage('Container Security Scan') {
+            environment {
+                TRIVY_IMAGE = 'aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb'
+            }
+
+            steps {
+                echo 'Checking Trivy scanner version...'
+
+                sh 'docker run --rm "$TRIVY_IMAGE" --version'
+
+                echo "Scanning Backend image: ${env.BACKEND_IMAGE}"
+
+                sh '''
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v capstone-trivy-cache:/root/.cache/trivy \
+                        "$TRIVY_IMAGE" image \
+                        --image-src docker \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --no-progress \
+                        --format table \
+                        --exit-code 1 \
+                        --timeout 10m \
+                        "$BACKEND_IMAGE"
+                '''
+
+                echo 'Backend container security scan PASSED.'
+
+                echo "Scanning Frontend image: ${env.FRONTEND_IMAGE}"
+
+                sh '''
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v capstone-trivy-cache:/root/.cache/trivy \
+                        "$TRIVY_IMAGE" image \
+                        --image-src docker \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --no-progress \
+                        --format table \
+                        --exit-code 1 \
+                        --timeout 10m \
+                        "$FRONTEND_IMAGE"
+                '''
+
+                echo 'Frontend container security scan PASSED.'
+
+                echo 'CONTAINER SECURITY GATE PASSED.'
             }
         }
 

@@ -23,9 +23,12 @@ services:
 
 
   agent:
-    image: capstone-jenkins-agent:1.0
+    image: capstone-jenkins-agent:1.1
     init: true
     restart: unless-stopped
+
+    group_add:
+      - "0"
 
     entrypoint:
       - java
@@ -48,6 +51,7 @@ services:
 
     volumes:
       - agent_workspace:/home/jenkins/agent
+      - /var/run/docker.sock:/var/run/docker.sock
 
     depends_on:
       jenkins:
