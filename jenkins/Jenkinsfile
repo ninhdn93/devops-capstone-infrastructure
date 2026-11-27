@@ -8,6 +8,14 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    parameters {
+        booleanParam(
+            name: 'PUBLISH_IMAGES',
+            defaultValue: false,
+            description: 'Publish verified application images to GHCR after all security and quality gates pass.'
+        )
+    }
+
     environment {
         CI = 'true'
     }
@@ -240,6 +248,188 @@ pipeline {
                 }
 
                 echo 'QUALITY GATE PASSED.'
+            }
+        }
+
+        stage('GHCR Image Push') {
+            when {
+                expression {
+                    return params.PUBLISH_IMAGES == true
+                }
+            }
+
+            environment {
+                GHCR_REGISTRY = 'ghcr.io'
+                GHCR_NAMESPACE = 'ninhdn93'
+            }
+
+            steps {
+                script {
+                    env.GHCR_BACKEND_IMAGE = "${env.GHCR_REGISTRY}/${env.GHCR_NAMESPACE}/capstone-backend:${env.BACKEND_GIT_SHA}"
+
+                    env.GHCR_FRONTEND_IMAGE = "${env.GHCR_REGISTRY}/${env.GHCR_NAMESPACE}/capstone-frontend:${env.FRONTEND_GIT_SHA}"
+                }
+
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'ghcr-credentials',
+                        usernameVariable: 'GHCR_USER',
+                        passwordVariable: 'GHCR_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        chmod 700 "$DOCKER_CONFIG"
+
+                        echo 'Authenticating GitHub Container Registry...'
+
+                        printf '%s' "$GHCR_TOKEN" | docker login "$GHCR_REGISTRY" \
+                            --username "$GHCR_USER" \
+                            --password-stdin
+
+                        unset GHCR_TOKEN
+
+                        echo 'GHCR AUTHENTICATION PASSED.'
+
+                        echo 'Tagging Backend release image...'
+                        docker tag "$BACKEND_IMAGE" "$GHCR_BACKEND_IMAGE"
+
+                        echo 'Tagging Frontend release image...'
+                        docker tag "$FRONTEND_IMAGE" "$GHCR_FRONTEND_IMAGE"
+
+                        rm -f release-images.json
+
+                        echo 'Publishing Backend image...'
+
+                        if ! docker push --platform linux/amd64 "$GHCR_BACKEND_IMAGE" > "$DOCKER_CONFIG/backend-push.log" 2>&1; then
+                            cat "$DOCKER_CONFIG/backend-push.log"
+                            exit 1
+                        fi
+
+                        cat "$DOCKER_CONFIG/backend-push.log"
+
+                        BACKEND_DIGEST=$(awk '/digest: sha256:/ {for(i=1;i<=NF;i++) if($i=="digest:") print $(i+1)}' "$DOCKER_CONFIG/backend-push.log" | tail -n 1)
+
+                        echo 'BACKEND GHCR PUSH PASSED.'
+
+                        echo 'Publishing Frontend image...'
+
+                        if ! docker push --platform linux/amd64 "$GHCR_FRONTEND_IMAGE" > "$DOCKER_CONFIG/frontend-push.log" 2>&1; then
+                            cat "$DOCKER_CONFIG/frontend-push.log"
+                            exit 1
+                        fi
+
+                        cat "$DOCKER_CONFIG/frontend-push.log"
+
+                        FRONTEND_DIGEST=$(awk '/digest: sha256:/ {for(i=1;i<=NF;i++) if($i=="digest:") print $(i+1)}' "$DOCKER_CONFIG/frontend-push.log" | tail -n 1)
+
+                        echo 'FRONTEND GHCR PUSH PASSED.'
+
+                        echo 'Validating release digest format...'
+
+                        printf '%s' "$BACKEND_DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'
+                        printf '%s' "$FRONTEND_DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'
+
+                        echo 'Verifying remote Backend manifest...'
+
+                        docker buildx imagetools inspect "$GHCR_BACKEND_IMAGE" > "$DOCKER_CONFIG/backend-manifest.txt"
+
+                        cat "$DOCKER_CONFIG/backend-manifest.txt"
+
+                        REMOTE_BACKEND_DIGEST=$(awk '$1=="Digest:" {print $2; exit}' "$DOCKER_CONFIG/backend-manifest.txt")
+
+                        echo 'Verifying remote Frontend manifest...'
+
+                        docker buildx imagetools inspect "$GHCR_FRONTEND_IMAGE" > "$DOCKER_CONFIG/frontend-manifest.txt"
+
+                        cat "$DOCKER_CONFIG/frontend-manifest.txt"
+
+                        REMOTE_FRONTEND_DIGEST=$(awk '$1=="Digest:" {print $2; exit}' "$DOCKER_CONFIG/frontend-manifest.txt")
+
+                        test "$BACKEND_DIGEST" = "$REMOTE_BACKEND_DIGEST"
+                        test "$FRONTEND_DIGEST" = "$REMOTE_FRONTEND_DIGEST"
+
+                        BACKEND_REFERENCE="${GHCR_BACKEND_IMAGE%:*}@$BACKEND_DIGEST"
+                        FRONTEND_REFERENCE="${GHCR_FRONTEND_IMAGE%:*}@$FRONTEND_DIGEST"
+
+                        docker buildx imagetools inspect --raw "$BACKEND_REFERENCE" > "$DOCKER_CONFIG/backend.json"
+                        docker buildx imagetools inspect --raw "$FRONTEND_REFERENCE" > "$DOCKER_CONFIG/frontend.json"
+
+                        export BACKEND_DIGEST FRONTEND_DIGEST
+                        export BACKEND_REFERENCE FRONTEND_REFERENCE
+
+                        node <<'NODE'
+const fs = require('fs');
+const env = process.env;
+
+const images = {};
+
+for (const name of ['backend', 'frontend']) {
+    const prefix = name.toUpperCase();
+    const manifest = JSON.parse(
+        fs.readFileSync(`${env.DOCKER_CONFIG}/${name}.json`, 'utf8')
+    );
+
+    if (
+        manifest.schemaVersion !== 2 ||
+        manifest.mediaType !== 'application/vnd.oci.image.manifest.v1+json' ||
+        !/^sha256:[a-f0-9]{64}$/.test(manifest.config?.digest || '') ||
+        !Array.isArray(manifest.layers) ||
+        manifest.layers.length === 0
+    ) {
+        throw new Error(`Invalid ${name} OCI application manifest`);
+    }
+
+    images[name] = {
+        gitSha: env[`${prefix}_GIT_SHA`],
+        tag: env[`GHCR_${prefix}_IMAGE`],
+        digest: env[`${prefix}_DIGEST`],
+        reference: env[`${prefix}_REFERENCE`],
+        configDigest: manifest.config.digest,
+        platform: 'linux/amd64'
+    };
+}
+
+const release = {
+    schemaVersion: 1,
+    buildNumber: env.BUILD_NUMBER,
+    jobName: env.JOB_NAME,
+    buildUrl: env.BUILD_URL,
+    createdAt: new Date().toISOString(),
+    images
+};
+
+fs.writeFileSync(
+    'release-images.json',
+    JSON.stringify(release, null, 2) + String.fromCharCode(10)
+);
+
+console.log('RELEASE METADATA GENERATED.');
+NODE
+
+                        cat release-images.json
+
+                        echo 'REGISTRY DIGEST VERIFICATION PASSED.'
+
+                        docker logout "$GHCR_REGISTRY"
+
+                        echo 'GHCR IMAGE PUSH PASSED.'
+                    '''
+                }
+
+                archiveArtifacts(
+                    artifacts: 'release-images.json',
+                    fingerprint: true,
+                    allowEmptyArchive: false,
+                    onlyIfSuccessful: true
+                )
             }
         }
     }
