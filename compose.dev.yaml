@@ -1,9 +1,8 @@
-
 name: capstone-dev
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE is required}
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?required}
@@ -21,7 +20,7 @@ services:
       start_period: 15s
 
   backend:
-    image: capstone-backend:hardened
+    image: ${BACKEND_IMAGE:?required}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -31,25 +30,43 @@ services:
       DATABASE_NAME: ${POSTGRES_DB:?required}
       DATABASE_USER: ${POSTGRES_USER:?required}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?required}
-    ports:
-      - "127.0.0.1:5000:5000"
+    expose:
+      - "5000"
     depends_on:
       postgres:
         condition: service_healthy
 
   frontend:
-    image: capstone-frontend:hardened
+    image: ${FRONTEND_IMAGE:?required}
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
-    ports:
-      - "127.0.0.1:3001:3000"
+    expose:
+      - "3000"
     depends_on:
       backend:
         condition: service_healthy
 
+  nginx:
+    image: ${NGINX_IMAGE:?NGINX_IMAGE is required}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
 volumes:
   postgres_dev_data:
-
