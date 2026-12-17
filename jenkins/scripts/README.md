@@ -1,0 +1,107 @@
+# DEV preflight
+
+Run from the infrastructure repository root using Node.js 22. No npm install is
+needed. These tests use synthetic inputs, an in-memory gate, and fake Docker and
+HTTP transports. They never invoke a build or deployment.
+
+```sh
+node jenkins/scripts/validate-release.js --self-test
+node jenkins/scripts/deployment-gate.js --self-test
+node jenkins/scripts/deploy-dev.js --self-test
+node jenkins/scripts/preflight.test.js
+```
+
+The Jenkinsfile runs those commands on the infrastructure checkout before the
+application builds. Keep deployment disabled. The only orchestration exposed by
+deploy-dev.js is synthetic. Successful observations cannot apply, roll back or
+authorize a release.
+
+## Evidence flow
+
+The scan command runs the pinned Trivy image against the local Git tag before
+push. It requires a successful HIGH,CRITICAL vulnerability gate and a nonempty
+JSON report with the requested image name. Only the report hash and image
+identity enter the summary. The raw findings stay in memory.
+
+For a publish build, the release command checks the exact bytes returned by
+Buildx for the two GHCR manifests. Their config digests must equal the image IDs
+reported by Trivy. A mismatch stops artifact creation. This check runs after
+push and cannot undo a registry push. Archive release-images.json and
+scan-binding.json together. The summary binds the exact release bytes, including
+the final LF. Its checksum alone does not prove who ran the scan. This workflow
+does not perform a second remote scan by digest.
+
+## Read-only interfaces
+
+Use createRuntimeObserver() from adapters/preflight.js on the reviewed Linux
+agent. Only tests should inject a command runner, HTTP transport or approval
+reader. Runtime input contains context, currentImages, targetImages and
+expectedRuntime. Build expectedRuntime from a reviewed baseline for the four
+services, with each value formatted as
+`containerId|imageId|startedAt|restartCount|running`. Preserve nanoseconds.
+Never treat the current observation as approval for lifecycle drift.
+
+- observe(input) checks local metadata and retains all seven pending requirements.
+- observeProtected(input, database) verifies the four members of the DEV
+  network, published ports, nonprivileged containers and exclusive PostgreSQL
+  volume. It checks database identity twice using a read-only transaction and
+  ROLLBACK. The historical count and MD5 fingerprint is a compatibility check
+  for logical drift, not a proof of physical integrity.
+- observeWithEvidence(input, evidence) accepts two local manifest buffers in
+  evidence.manifests. It does not grant registry verification.
+- await observeWithRegistry(input, evidence, credentials, database) reads
+  both manifests from GHCR by digest. Omit manifests from evidence. Supply
+  username and pat in memory via a trusted credential binding. Never put them
+  in arguments, files, test fixtures or logs. Database is optional on this path.
+- await observeLocked(input, evidence, credentials, owner) requires the
+  in-memory owner from a trusted caller that already holds the persistent
+  deployment gate. It does not acquire, consume or remove locks. Approval and
+  ownership are checked before and after the registry request and after
+  runtime inspection. This method is not wired to a live deployment job.
+
+Evidence contains releaseBytes and bindingBytes as Buffers, bindingSha256
+as lowercase hex, envText from the reviewed DEV image pins, and build with
+jobName, buildNumber, buildUrl, buildStartedAt (epoch milliseconds), backendSha
+and frontendSha. Get these pins and build metadata independently of the release.
+The build number is a string. Release age must remain within 15 minutes.
+Database input contains name, clusterId (decimal string) and databaseFingerprint
+(count, pipe, lowercase MD5 of ordered row JSON).
+
+## Protected inputs for the locked path
+
+Provisioning is a separate operator action. Never create approvals from
+workspace contents. The observer fails closed if prerequisites are unavailable.
+
+- Mount /run/capstone/approvals read-only from an independent control plane.
+  The directory and each approval file must be root-owned and not group- or
+  world-writable. The file name is the validated authorization ID plus .json.
+  Each JSON record contains authorization (deployment-gate.js schema),
+  build, bindingSha256, database and scanReview. Only an independent reviewer
+  who verified the CI scan and exact binding may issue VERIFIED for scanReview.
+  This is explicit review of the binding, not a digital signature on Trivy output.
+- Mount /var/lib/capstone/deployment-state on protected, durable storage.
+  Use the gate's dev.lock/owner.json and consumed/<authorizationId>.json,
+  private to UID 1000. The observer checks ownership and mount flags.
+  Storage durability still depends on how the host provisions the mount.
+  Keep lock tokens out of logs. Never give untrusted PR jobs access to these
+  mounts or the deployment Docker socket.
+
+No pending requirements means that the reviewed checks matched during that
+observation. The returned eligibility is still BLOCKED. Backup, restore,
+mutation, post-deployment verification and manual recovery require a separate
+approved execution path.
+
+## Manual source rollback
+
+Before merge, leave the feature branch intact. Switch back only from a clean
+checkout. The commands below do not change running services or remote refs.
+
+```powershell
+if (git status --porcelain) { throw 'Working tree is not clean' }
+if ($LASTEXITCODE -ne 0) { throw 'Git status failed' }
+git switch main
+```
+
+If a future deployment fails, retain the lock and stop. Follow the reviewed
+incident recovery procedure. Do not clear the lock, overwrite the database,
+or infer permission to roll back from a failed preflight.

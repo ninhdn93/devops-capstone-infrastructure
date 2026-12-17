@@ -21,6 +21,18 @@ pipeline {
     }
 
     stages {
+        stage('Preflight Contract Tests') {
+            steps {
+                sh '''
+                    set -eu
+                    node jenkins/scripts/validate-release.js --self-test
+                    node jenkins/scripts/deployment-gate.js --self-test
+                    node jenkins/scripts/deploy-dev.js --self-test
+                    node jenkins/scripts/preflight.test.js
+                '''
+            }
+        }
+
         stage('Checkout Frontend') {
             steps {
                 dir('frontend') {
@@ -181,53 +193,22 @@ pipeline {
         }
 
         stage('Container Security Scan') {
-            environment {
-                TRIVY_IMAGE = 'aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb'
-            }
-
             steps {
-                echo 'Checking Trivy scanner version...'
+                script {
+                    echo "Scanning Backend image: ${env.BACKEND_IMAGE}"
+                    env.BACKEND_SCAN_SUMMARY = sh(
+                        script: 'node jenkins/scripts/scan-binding.js backend',
+                        returnStdout: true
+                    ).trim()
+                    echo 'Backend container security scan PASSED.'
 
-                sh 'docker run --rm "$TRIVY_IMAGE" --version'
-
-                echo "Scanning Backend image: ${env.BACKEND_IMAGE}"
-
-                sh '''
-                    docker run --rm \
-                        -v /var/run/docker.sock:/var/run/docker.sock \
-                        -v capstone-trivy-cache:/root/.cache/trivy \
-                        "$TRIVY_IMAGE" image \
-                        --image-src docker \
-                        --scanners vuln \
-                        --severity HIGH,CRITICAL \
-                        --no-progress \
-                        --format table \
-                        --exit-code 1 \
-                        --timeout 10m \
-                        "$BACKEND_IMAGE"
-                '''
-
-                echo 'Backend container security scan PASSED.'
-
-                echo "Scanning Frontend image: ${env.FRONTEND_IMAGE}"
-
-                sh '''
-                    docker run --rm \
-                        -v /var/run/docker.sock:/var/run/docker.sock \
-                        -v capstone-trivy-cache:/root/.cache/trivy \
-                        "$TRIVY_IMAGE" image \
-                        --image-src docker \
-                        --scanners vuln \
-                        --severity HIGH,CRITICAL \
-                        --no-progress \
-                        --format table \
-                        --exit-code 1 \
-                        --timeout 10m \
-                        "$FRONTEND_IMAGE"
-                '''
-
-                echo 'Frontend container security scan PASSED.'
-
+                    echo "Scanning Frontend image: ${env.FRONTEND_IMAGE}"
+                    env.FRONTEND_SCAN_SUMMARY = sh(
+                        script: 'node jenkins/scripts/scan-binding.js frontend',
+                        returnStdout: true
+                    ).trim()
+                    echo 'Frontend container security scan PASSED.'
+                }
                 echo 'CONTAINER SECURITY GATE PASSED.'
             }
         }
@@ -365,56 +346,10 @@ pipeline {
                         export BACKEND_DIGEST FRONTEND_DIGEST
                         export BACKEND_REFERENCE FRONTEND_REFERENCE
 
-                        node <<'NODE'
-const fs = require('fs');
-const env = process.env;
+                        node jenkins/scripts/scan-binding.js release
 
-const images = {};
-
-for (const name of ['backend', 'frontend']) {
-    const prefix = name.toUpperCase();
-    const manifest = JSON.parse(
-        fs.readFileSync(`${env.DOCKER_CONFIG}/${name}.json`, 'utf8')
-    );
-
-    if (
-        manifest.schemaVersion !== 2 ||
-        manifest.mediaType !== 'application/vnd.oci.image.manifest.v1+json' ||
-        !/^sha256:[a-f0-9]{64}$/.test(manifest.config?.digest || '') ||
-        !Array.isArray(manifest.layers) ||
-        manifest.layers.length === 0
-    ) {
-        throw new Error(`Invalid ${name} OCI application manifest`);
-    }
-
-    images[name] = {
-        gitSha: env[`${prefix}_GIT_SHA`],
-        tag: env[`GHCR_${prefix}_IMAGE`],
-        digest: env[`${prefix}_DIGEST`],
-        reference: env[`${prefix}_REFERENCE`],
-        configDigest: manifest.config.digest,
-        platform: 'linux/amd64'
-    };
-}
-
-const release = {
-    schemaVersion: 1,
-    buildNumber: env.BUILD_NUMBER,
-    jobName: env.JOB_NAME,
-    buildUrl: env.BUILD_URL,
-    createdAt: new Date().toISOString(),
-    images
-};
-
-fs.writeFileSync(
-    'release-images.json',
-    JSON.stringify(release, null, 2) + String.fromCharCode(10)
-);
-
-console.log('RELEASE METADATA GENERATED.');
-NODE
-
-                        cat release-images.json
+                        test -s release-images.json
+                        test -s scan-binding.json
 
                         echo 'REGISTRY DIGEST VERIFICATION PASSED.'
 
@@ -425,7 +360,7 @@ NODE
                 }
 
                 archiveArtifacts(
-                    artifacts: 'release-images.json',
+                    artifacts: 'release-images.json,scan-binding.json',
                     fingerprint: true,
                     allowEmptyArchive: false,
                     onlyIfSuccessful: true
