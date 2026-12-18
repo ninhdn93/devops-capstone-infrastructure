@@ -47,7 +47,7 @@ pipeline {
             steps {
                 dir('backend') {
                     deleteDir()
-                    git branch: 'master',
+                    git branch: 'codex/d33-semver',
                         url: 'https://github.com/ninhdn93/devops-bootcamp-todolist-backend-api.git'
                 }
             }
