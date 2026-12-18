@@ -1,6 +1,7 @@
 'use strict';
 
 const {createHash} = require('node:crypto');
+const jobPolicy = require('./job-policy');
 const scanner = 'aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb';
 const services = ['backend', 'frontend'];
 const severity = 'HIGH,CRITICAL';
@@ -51,11 +52,11 @@ function scan(service, revision, run) {
 // Pin the exact bytes passed to the archiver. This is not deployment authorization.
 function bind(releaseBytes, manifests, summaries, context) {
     const release = parse(releaseBytes);
-    check(release?.schemaVersion === 1 && release.jobName === 'capstone-ci' &&
+    check(release?.schemaVersion === 1 && jobPolicy.allowed(release.jobName) &&
         release.jobName === context.JOB_NAME && typeof release.buildNumber === 'string' &&
         /^[1-9][0-9]*$/.test(release.buildNumber) && release.buildNumber === context.BUILD_NUMBER &&
         release.buildUrl === context.BUILD_URL && typeof release.buildUrl === 'string' &&
-        release.buildUrl.endsWith('/job/capstone-ci/' + release.buildNumber + '/') &&
+        jobPolicy.validBuildUrl(release.buildUrl, release.jobName, release.buildNumber) &&
         Object.keys(release.images || {}).sort().join(',') === services.join(','),
         'RELEASE_CONTEXT_MISMATCH');
     const images = {};

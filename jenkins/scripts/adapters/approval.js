@@ -63,7 +63,7 @@ function readMountedEvidence(id) {
 
 function verifyApproval(context, evidence, owner, read = readMountedEvidence) {
     const ctx = validateContext(context);
-    const expected = {...ctx, jobName: 'capstone-ci', infrastructureCommit: owner?.infrastructureCommit};
+    const expected = {...ctx, jobName: owner?.jobName, infrastructureCommit: owner?.infrastructureCommit};
     check(typeof owner?.lockToken === 'string' && isSha256(owner.lockToken) &&
         isDeepStrictEqual(owner, {...expected, lockToken: owner.lockToken}), 'INVALID_LOCK_CONTEXT');
     const {approval, owner: stored, marker} = read(ctx.authorizationId);

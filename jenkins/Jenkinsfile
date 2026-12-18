@@ -29,6 +29,7 @@ pipeline {
                     node jenkins/scripts/deployment-gate.js --self-test
                     node jenkins/scripts/deploy-dev.js --self-test
                     node jenkins/scripts/preflight.test.js
+                    node jenkins/scripts/job-policy.test.js
                 '''
             }
         }
@@ -245,6 +246,8 @@ pipeline {
             }
 
             steps {
+                // Validate before credentials, tagging or any remote mutation.
+                sh 'node jenkins/scripts/job-policy.js'
                 script {
                     env.GHCR_BACKEND_IMAGE = "${env.GHCR_REGISTRY}/${env.GHCR_NAMESPACE}/capstone-backend:${env.BACKEND_GIT_SHA}"
 

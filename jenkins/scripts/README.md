@@ -1,5 +1,13 @@
 # DEV preflight
 
+## Release job identity
+Reviewed job names are capstone-ci and capstone-ci-release, defined in job-policy.js.
+capstone-ci-d33 cannot publish. The pipeline validates job/build URL before
+credential binding or registry mutation. The expected identity still must come
+from trusted job configuration and independently reviewed approval metadata.
+Run node jenkins/scripts/job-policy.test.js for the release identity checks.
+The dedicated release job has not been provisioned by these source changes.
+
 Run from the infrastructure repository root using Node.js 22. No npm install is
 needed. These tests use synthetic inputs, an in-memory gate, and fake Docker and
 HTTP transports. They never invoke a build or deployment.

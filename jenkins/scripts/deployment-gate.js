@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
+const jobPolicy = require('./job-policy');
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
@@ -119,7 +120,7 @@ function validateAuthorization(auth, expected, now) {
     );
 
     requireCondition(
-        auth.jobName === 'capstone-ci' &&
+        jobPolicy.allowed(auth.jobName) &&
         auth.jobName === expected.jobName,
         'AUTH_JOB_MISMATCH'
     );

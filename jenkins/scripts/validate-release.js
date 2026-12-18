@@ -7,6 +7,7 @@
  */
 
 const assert = require('node:assert/strict');
+const jobPolicy = require('./job-policy');
 
 const NAMESPACE = 'ghcr.io/ninhdn93/capstone-';
 const PLATFORM = 'linux/amd64';
@@ -189,7 +190,7 @@ function validateRelease(release, envText, expected) {
     );
 
     requireCondition(
-        release.jobName === 'capstone-ci' &&
+        jobPolicy.allowed(release.jobName) &&
         release.jobName === expected.jobName,
         'RELEASE_JOB_MISMATCH'
     );
@@ -215,9 +216,7 @@ function validateRelease(release, envText, expected) {
         !url.password &&
         !url.search &&
         !url.hash &&
-        url.pathname.endsWith(
-            '/job/capstone-ci/' + release.buildNumber + '/'
-        ),
+        jobPolicy.validBuildUrl(release.buildUrl, release.jobName, release.buildNumber),
         'INVALID_BUILD_URL'
     );
 
