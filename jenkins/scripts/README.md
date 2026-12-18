@@ -1,6 +1,13 @@
 # DEV preflight
 
 ## Release job identity
+Containerd may report the OCI index as Trivy Metadata.ImageID. The pipeline
+exports that exact local blob and verifies its SHA256 before any push.
+The unique linux/amd64 descriptor must match the remote release manifest
+digest, whose config digest is checked separately. Index bytes and scan ID
+are retained in scan-binding.json for reconstruction by verifyBinding.
+Legacy config-ID reports remain supported only by direct config equality.
+An ambiguous platform or missing/mismatched index is rejected.
 Reviewed job names are capstone-ci and capstone-ci-release, defined in job-policy.js.
 capstone-ci-d33 cannot publish. The pipeline validates job/build URL before
 credential binding or registry mutation. The expected identity still must come

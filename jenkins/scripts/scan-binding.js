@@ -50,6 +50,22 @@ function scan(service, revision, run) {
 }
 
 // Pin the exact bytes passed to the archiver. This is not deployment authorization.
+function indexManifest(summary) {
+    check(typeof summary.sourceIndex === 'string' && summary.sourceIndex.length < 262144,
+        'SCAN_INDEX_REQUIRED');
+    const raw = Buffer.from(summary.sourceIndex, 'base64');
+    check(raw.toString('base64') === summary.sourceIndex && digest(raw) === summary.imageId,
+        'SCAN_INDEX_DIGEST_MISMATCH');
+    const index = parse(raw);
+    check(index.schemaVersion === 2 && index.mediaType === 'application/vnd.oci.image.index.v1+json' &&
+        Array.isArray(index.manifests), 'INVALID_SCAN_INDEX');
+    const platform = index.manifests.filter(m => m.platform?.os === 'linux' &&
+        m.platform?.architecture === 'amd64');
+    check(platform.length === 1 && /^sha256:[a-f0-9]{64}$/.test(platform[0].digest),
+        'AMBIGUOUS_SCAN_PLATFORM');
+    return platform[0].digest;
+}
+
 function bind(releaseBytes, manifests, summaries, context) {
     const release = parse(releaseBytes);
     check(release?.schemaVersion === 1 && jobPolicy.allowed(release.jobName) &&
@@ -78,11 +94,19 @@ function bind(releaseBytes, manifests, summaries, context) {
             Array.isArray(manifest.layers) && manifest.layers.length > 0 &&
             manifest.config?.digest === app.configDigest, 'INVALID_OCI_MANIFEST');
         check(summary?.image === local && typeof summary.imageId === 'string' &&
-            /^sha256:[a-f0-9]{64}$/.test(summary.imageId) && summary.imageId === app.configDigest &&
+            /^sha256:[a-f0-9]{64}$/.test(summary.imageId) &&
             typeof summary.reportDigest === 'string' && /^sha256:[a-f0-9]{64}$/.test(summary.reportDigest),
             'SCAN_CONFIG_MISMATCH');
+        if (summary.sourceIndex !== undefined) {
+            check(indexManifest(summary) === app.digest, 'SCAN_PLATFORM_MANIFEST_MISMATCH');
+        } else {
+            check(summary.imageId === app.configDigest, 'SCAN_CONFIG_MISMATCH');
+        }
         images[service] = {reference: app.reference, configDigest: app.configDigest,
             scannedImage: local, reportDigest: summary.reportDigest};
+        if (summary.sourceIndex !== undefined) Object.assign(images[service], {
+            scanImageId: summary.imageId, sourceIndex: summary.sourceIndex
+        });
     }
     return {schemaVersion: 1, jobName: release.jobName, buildNumber: release.buildNumber,
         releaseSha256: digest(releaseBytes).slice(7), scanner, severity, images,
@@ -95,6 +119,9 @@ function createRelease(env, io) {
         const key = name.toUpperCase();
         manifests[name] = io.readFileSync(env.DOCKER_CONFIG + '/' + name + '.json');
         summaries[name] = parse(Buffer.from(env[key + '_SCAN_SUMMARY'] || ''));
+        if (env.SCAN_INDEX_EVIDENCE === '1') {
+            summaries[name].sourceIndex = io.readFileSync(env.DOCKER_CONFIG + '/' + name + '-index.json').toString('base64');
+        }
         images[name] = {
             gitSha: env[key + '_GIT_SHA'],
             tag: env['GHCR_' + key + '_IMAGE'],
@@ -122,21 +149,33 @@ function verifyBinding(releaseBytes, bindingBytes, manifests, context) {
         const entry = proof?.images?.[name];
         summaries[name] = {
             image: entry?.scannedImage,
-            imageId: entry?.configDigest,
+            imageId: entry?.scanImageId || entry?.configDigest,
             reportDigest: entry?.reportDigest
         };
+        if (entry?.sourceIndex !== undefined) summaries[name].sourceIndex = entry.sourceIndex;
     }
     const expected = bind(releaseBytes, manifests, summaries, context);
     check(encode(expected).equals(bindingBytes), 'SCAN_BINDING_MISMATCH');
 }
 
-module.exports = {scan, bind, createRelease, verifyBinding};
+module.exports = {scan, bind, createRelease, verifyBinding, indexManifest};
 
 if (require.main === module) {
     try {
         const service = process.argv[2];
         if (service === 'release') {
             createRelease(process.env, require('node:fs'));
+        } else if (service === 'scan-id' || service === 'check-index') {
+            const name = process.argv[3];
+            const summary = parse(Buffer.from(process.env[name.toUpperCase() + '_SCAN_SUMMARY'] || ''));
+            check(summary.image === target(name, process.env[name.toUpperCase() + '_GIT_SHA']) &&
+                /^sha256:[a-f0-9]{64}$/.test(summary.imageId), 'INVALID_SCAN_ID');
+            if (service === 'scan-id') process.stdout.write(summary.imageId);
+            else {
+                summary.sourceIndex = require('node:fs').readFileSync(
+                    process.env.DOCKER_CONFIG + '/' + name + '-index.json').toString('base64');
+                indexManifest(summary);
+            }
         } else {
             const rev = process.env[service.toUpperCase() + '_GIT_SHA'];
             const summary = scan(service, rev, require('node:child_process').spawnSync);

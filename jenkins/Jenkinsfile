@@ -31,6 +31,7 @@ pipeline {
                     node jenkins/scripts/preflight.test.js
                     node jenkins/scripts/job-policy.test.js
                     node jenkins/scripts/publication-check.test.js
+                    node jenkins/scripts/scan-index.test.js
                 '''
             }
         }
@@ -284,6 +285,15 @@ pipeline {
                         echo 'GHCR AUTHENTICATION PASSED.'
 
                         node jenkins/scripts/publication-check.js
+
+                        # Preserve exact scanned index bytes before any push.
+                        BACKEND_SCAN_ID=$(node jenkins/scripts/scan-binding.js scan-id backend)
+                        FRONTEND_SCAN_ID=$(node jenkins/scripts/scan-binding.js scan-id frontend)
+                        docker image save "$BACKEND_IMAGE" | tar -xOf - "blobs/sha256/${BACKEND_SCAN_ID#sha256:}" > "$DOCKER_CONFIG/backend-index.json"
+                        docker image save "$FRONTEND_IMAGE" | tar -xOf - "blobs/sha256/${FRONTEND_SCAN_ID#sha256:}" > "$DOCKER_CONFIG/frontend-index.json"
+                        node jenkins/scripts/scan-binding.js check-index backend
+                        node jenkins/scripts/scan-binding.js check-index frontend
+                        export SCAN_INDEX_EVIDENCE=1
 
                         echo 'Tagging Backend release image...'
                         docker tag "$BACKEND_IMAGE" "$GHCR_BACKEND_IMAGE"
