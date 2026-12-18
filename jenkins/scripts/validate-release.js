@@ -44,7 +44,7 @@ function exactKeys(value, expected, code) {
     );
 }
 
-function validateApplication(name, image) {
+function validateApplication(name, image, job, build) {
     exactKeys(image, [
         'gitSha',
         'tag',
@@ -75,7 +75,7 @@ function validateApplication(name, image) {
     const repository = NAMESPACE + name;
 
     requireCondition(
-        image.tag === repository + ':' + image.gitSha,
+        image.tag === jobPolicy.imageTag(name, image.gitSha, job, build),
         'INVALID_IMAGE_TAG'
     );
 
@@ -245,11 +245,11 @@ function validateRelease(release, envText, expected) {
     );
 
     const backend = validateApplication(
-        'backend', release.images.backend
+        'backend', release.images.backend, release.jobName, release.buildNumber
     );
 
     const frontend = validateApplication(
-        'frontend', release.images.frontend
+        'frontend', release.images.frontend, release.jobName, release.buildNumber
     );
 
     requireCondition(

@@ -33,6 +33,9 @@ function suite() {
     const old = JSON.parse(f.artifacts.bindingBytes);
     r.jobName = job;
     r.buildUrl = 'https://ci.example/job/'+job+'/'+r.buildNumber+'/';
+    for (const name of ['backend','frontend']) {
+        r.images[name].tag = policy.imageTag(name, r.images[name].gitSha, job, r.buildNumber);
+    }
     const bytes = Buffer.from(JSON.stringify(r));
     const summaries = {};
     for (const name of ['backend','frontend']) {

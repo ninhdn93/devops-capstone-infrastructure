@@ -67,7 +67,8 @@ function bind(releaseBytes, manifests, summaries, context) {
         const summary = summaries[service];
         const bytes = manifests[service];
         const repo = 'ghcr.io/ninhdn93/capstone-' + service;
-        check(app?.gitSha === revision && app.tag === repo + ':' + revision &&
+        check(app?.gitSha === revision &&
+            app.tag === jobPolicy.imageTag(service, revision, release.jobName, release.buildNumber) &&
             app.platform === 'linux/amd64' && Buffer.isBuffer(bytes) &&
             app.digest === digest(bytes) && app.reference === repo + '@' + app.digest,
             'RELEASE_MANIFEST_MISMATCH');

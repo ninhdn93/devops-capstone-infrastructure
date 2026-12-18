@@ -30,6 +30,7 @@ pipeline {
                     node jenkins/scripts/deploy-dev.js --self-test
                     node jenkins/scripts/preflight.test.js
                     node jenkins/scripts/job-policy.test.js
+                    node jenkins/scripts/publication-check.test.js
                 '''
             }
         }
@@ -249,9 +250,9 @@ pipeline {
                 // Validate before credentials, tagging or any remote mutation.
                 sh 'node jenkins/scripts/job-policy.js'
                 script {
-                    env.GHCR_BACKEND_IMAGE = "${env.GHCR_REGISTRY}/${env.GHCR_NAMESPACE}/capstone-backend:${env.BACKEND_GIT_SHA}"
+                    env.GHCR_BACKEND_IMAGE = sh(script: 'node jenkins/scripts/job-policy.js backend', returnStdout: true).trim()
 
-                    env.GHCR_FRONTEND_IMAGE = "${env.GHCR_REGISTRY}/${env.GHCR_NAMESPACE}/capstone-frontend:${env.FRONTEND_GIT_SHA}"
+                    env.GHCR_FRONTEND_IMAGE = sh(script: 'node jenkins/scripts/job-policy.js frontend', returnStdout: true).trim()
                 }
 
                 withCredentials([
@@ -281,6 +282,8 @@ pipeline {
                         unset GHCR_TOKEN
 
                         echo 'GHCR AUTHENTICATION PASSED.'
+
+                        node jenkins/scripts/publication-check.js
 
                         echo 'Tagging Backend release image...'
                         docker tag "$BACKEND_IMAGE" "$GHCR_BACKEND_IMAGE"

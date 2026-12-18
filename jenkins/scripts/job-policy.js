@@ -17,8 +17,23 @@ function assertPublishContext(env) {
         throw new Error('INVALID_PUBLISH_CONTEXT');
     }
 }
-module.exports = Object.freeze({allowed, validBuildUrl, assertPublishContext});
+function imageTag(service, revision, job, build) {
+    if (!['backend','frontend'].includes(service) || !/^[a-f0-9]{40}$/.test(revision) ||
+        !allowed(job) || typeof build !== 'string' || !/^[1-9][0-9]*$/.test(build)) {
+        throw new Error('INVALID_IMAGE_TAG_CONTEXT');
+    }
+    const suffix = job === 'capstone-ci-release' ? '-release-' + build : '';
+    return 'ghcr.io/ninhdn93/capstone-' + service + ':' + revision + suffix;
+}
+module.exports = Object.freeze({allowed, validBuildUrl, assertPublishContext, imageTag});
 if (require.main === module) {
-    try { assertPublishContext(process.env); }
+    try {
+        assertPublishContext(process.env);
+        if (process.argv.length === 3) {
+            const service = process.argv[2];
+            console.log(imageTag(service, process.env[service.toUpperCase() + '_GIT_SHA'],
+                process.env.JOB_NAME, process.env.BUILD_NUMBER));
+        } else if (process.argv.length !== 2) throw new Error('INVALID_ARGUMENTS');
+    }
     catch { console.error('INVALID_PUBLISH_CONTEXT'); process.exitCode = 1; }
 }
