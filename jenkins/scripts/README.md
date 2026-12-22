@@ -2,6 +2,24 @@
 
 ## PROD release review (2026-12-22)
 
+adapters/prod-kind.js now provides a restricted real read-only Docker/Kind
+observer and a non-executing application-manifest planner. The observer was run
+successfully from the existing Jenkins agent against the actual Kind cluster:
+correct pinned cluster/namespace UIDs, healthy PROD DB, matching Service and
+EndpointSlice, zero app Deployments. It emits only selected metadata, never raw
+inspect/Pod environments, Kubernetes credentials or logs. Its command set cannot
+apply, patch, scale or delete. Existing trusted Docker-operator lab limits apply.
+
+The planner renders seven application resources, excludes the already secured
+Namespace, requires digest references and rejects cross-namespace resources,
+public Services, host volumes and elevated Pod settings. It returns manifest
+bytes/hash for independent approval, never authorization or an apply capability.
+It does not implement image transport, protected PROD approval/lock, backup,
+staging, live apply/rollback or post-deployment validation. No live app rollout is
+implied by planner tests. Run `node jenkins/scripts/prod-kind.test.js` for 16
+synthetic tests; the Jenkinsfile includes this suite too. Cluster/namespace UID
+changes fail closed and require a reviewed policy update.
+
 prod-release.js adds a separate, pure PROD metadata/scan-binding review. It reuses
 the existing application validator and verifyBinding; DEV infrastructure pins,
 DEV authorization rules and retained locks are unchanged. PROD pins are the

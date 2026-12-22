@@ -33,6 +33,7 @@ pipeline {
                     node jenkins/scripts/publication-check.test.js
                     node jenkins/scripts/scan-index.test.js
                     node jenkins/scripts/prod-release.test.js
+                    node jenkins/scripts/prod-kind.test.js
                 '''
             }
         }
