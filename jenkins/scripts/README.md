@@ -1,5 +1,14 @@
 # DEV preflight
 
+CI recovery after build #7: the frontend checkout is pinned with GitSCM to
+ce3ad5e68f678772016505c57b346a708b88672a (codex/frontend-jsdom-security), not master.
+That isolated fix changes jsdom to31.3.0 and resolves parse5 to8.1.1, addressing
+GHSA-wp8c-jm64-5g84 without overrides or audit suppression. Node22.23.5 satisfies
+the new dev tool engine; npm ci/audit low,18 frontend tests and Next/TypeScript
+build passed locally in the same CI toolchain. Production dependency versions
+and integrities are unchanged. Full Jenkins/Docker/Trivy retry is still required.
+This temporary immutable recovery pin does not implement Git event/branch routing.
+
 ## PROD release review (2026-12-22)
 
 adapters/prod-kind.js now provides a restricted real read-only Docker/Kind

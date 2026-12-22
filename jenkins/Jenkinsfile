@@ -42,8 +42,11 @@ pipeline {
             steps {
                 dir('frontend') {
                     deleteDir()
-                    git branch: 'master',
-                        url: 'https://github.com/ninhdn93/devops-bootcamp-todolist-frontend.git'
+                    // Exact tested security fix; preserve frontend master.
+                    checkout([$class: 'GitSCM',
+                        branches: [[name: 'ce3ad5e68f678772016505c57b346a708b88672a']],
+                        userRemoteConfigs: [[url: 'https://github.com/ninhdn93/devops-bootcamp-todolist-frontend.git']]
+                    ])
                 }
             }
         }
