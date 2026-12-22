@@ -451,6 +451,7 @@ function selfTest() {
 }
 
 module.exports = {
+    validateApplication,
     validateRelease,
     parseReleaseEnv,
     selfTest

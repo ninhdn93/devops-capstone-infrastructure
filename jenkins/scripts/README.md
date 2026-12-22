@@ -1,5 +1,28 @@
 # DEV preflight
 
+## PROD release review (2026-12-22)
+
+prod-release.js adds a separate, pure PROD metadata/scan-binding review. It reuses
+the existing application validator and verifyBinding; DEV infrastructure pins,
+DEV authorization rules and retained locks are unchanged. PROD pins are the
+separately scanned nginx 90fafd82... and PostgreSQL 52b00bfc... local candidates.
+The result is ALWAYS deploymentAuthorized=false / BLOCKED. Valid byte bindings
+do not prove scanner authenticity, registry origin, staging acceptance, trusted
+approval, lock ownership or a safe live apply/backup adapter.
+
+Run `node jenkins/scripts/prod-release.test.js` for 16 synthetic tests. The
+Jenkinsfile now includes this test in Preflight Contract Tests. This is source
+integration; a new authenticated Jenkins run is still required. Expected source,
+build context and artifact hashes must be independently reviewed, never copied
+from the untrusted artifact under test. Release freshness remains 15 minutes;
+changing the review time does not refresh an old release.
+
+Live Kind/database readiness is separately observed by
+../../../prod-preparation/20261222/Get-ProdRolloutReadiness.ps1 relative to this file.
+That snapshot and server dry-run do not authorize application rollout. A PROD
+approval/lock/live-apply integration and fresh authenticated CI/publication are
+still pending. No workspace checksum or success boolean may replace them.
+
 ## Release job identity
 Containerd may report the OCI index as Trivy Metadata.ImageID. The pipeline
 exports that exact local blob and verifies its SHA256 before any push.
