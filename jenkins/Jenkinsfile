@@ -36,6 +36,10 @@ pipeline {
                     node jenkins/scripts/prod-kind.test.js
                     node jenkins/scripts/prod-control.test.js
                     node jenkins/scripts/prod-apply.test.js
+                    node jenkins/scripts/staging-profile.test.js
+                    node jenkins/scripts/staging-control.test.js
+                    node jenkins/scripts/kind-image-cache.test.js
+                    node jenkins/scripts/kind-image-transport.test.js
                 '''
             }
         }

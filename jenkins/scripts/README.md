@@ -183,6 +183,49 @@ use mocked infrastructure transports; they do not establish rollout acceptance.
 Real PROD control-plane provisioning and actual application deployment remain
 pending. The existing DEV-only contracts have not been replaced.
 
+## Separate STAGING delivery and exact image transport (2026-12-23)
+
+`staging-profile.js` validates fresh release/binding bytes using the shared
+metadata validator, then creates seven application resources exclusively in
+capstone-staging. It pins the observed namespace UID, uses the staging DB
+Secret, one replica per tier and imagePullPolicy Never. It does not accept
+a PROD approval and cannot authorize apply. Backend database env must contain
+all five expected Secret references; inline DB values and bulk envFrom fail.
+
+`staging-control.js` and `adapters/staging-apply.js` have separate STAGING IDs,
+mounts and lock state. Protected mounts are /run/capstone/staging-approvals
+(root-owned, read-only) and /var/lib/capstone/staging-deployment-state
+(private persistent UID1000). There is no dependency on or change to DEV's
+retained lock. Staging approval binds backup/restore, registry and scan review;
+unlike PROD it does not require already-completed staging acceptance. This
+removes a circular dependency without granting a PROD capability.
+
+`adapters/staging-kind.js` observes only the independently bootstrapped staging
+target. Apply verifies images on three nodes, server dry-run, rollout, actual
+Pod image/config identity, ready/API reads and DB fingerprint. Successful
+receipt is rollout/read verification, not full CRUD/recovery course acceptance.
+PROD deployment still requires its own approval including staging evidence.
+
+`adapters/kind-image-cache.js` registers only digest-verified manifest/config
+and existing layer content. A branded plan cannot be forged by a workspace
+object. All-node cache checks precede metadata changes; existing references
+with conflicting config are not overwritten.
+
+`adapters/kind-image-transport.js` exports an exact reviewed Docker source
+index to a new private Linux directory, checks its unique linux/amd64 child
+against the expected canonical digest/config, and imports OCI blobs unchanged
+on fixed Kind nodes. Only extracted naming metadata is rewritten; original
+export and all transport archives remain retained. No image pull, registry
+credentials, workload apply, cleanup or deletion. Calling this module requires
+a trusted Docker operator; source expectations must originate from reviewed
+release/scan identity, not from an untrusted candidate's self-description.
+Caching an image is not publication, staging acceptance or deploy authority.
+
+Pure staging/cache/transport suites run in Jenkins. Filesystem apply fixtures
+remain separate and use mocked infrastructure. Live bootstrap and cache proof
+are documented in the workspace staging-preparation and prod-preparation
+directories; do not interpret fixtures as actual app deployments.
+
 ## Manual source rollback
 
 Before merge, leave the feature branch intact. Switch back only from a clean
