@@ -34,6 +34,8 @@ pipeline {
                     node jenkins/scripts/scan-index.test.js
                     node jenkins/scripts/prod-release.test.js
                     node jenkins/scripts/prod-kind.test.js
+                    node jenkins/scripts/prod-control.test.js
+                    node jenkins/scripts/prod-apply.test.js
                 '''
             }
         }

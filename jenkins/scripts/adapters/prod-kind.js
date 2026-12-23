@@ -98,10 +98,11 @@ function planApplicationManifest(templateBytes,review){
             check(security?.readOnlyRootFilesystem===true && security.allowPrivilegeEscalation===false &&
                 security.capabilities?.drop?.includes('ALL') && !security.capabilities.add?.length && !security.privileged,'UNSAFE_PROD_CONTAINER');
             const name=item.metadata.name;
-            const image=name==='nginx'?'capstone-nginx@'+infrastructure.nginx:review.applications?.[name];
+            const image=name==='nginx'?'docker.io/library/capstone-nginx@'+infrastructure.nginx:review.applications?.[name];
             check(typeof image==='string' && (name==='nginx' ||
                 new RegExp('^ghcr\\.io/ninhdn93/capstone-'+name+'@sha256:[a-f0-9]{64}$').test(image)), 'INVALID_PROD_APPLICATION_REFERENCE');
             c.image=image;
+            c.imagePullPolicy='Never'; // Reviewed offline import; never distribute registry credentials to pods.
         }
         items.push(item);
     }

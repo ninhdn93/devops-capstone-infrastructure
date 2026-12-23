@@ -69,6 +69,7 @@ test('Plan renders seven app objects, preserves namespace and cannot apply',()=>
     const r=plan(template()),body=JSON.parse(r.manifestBytes);assert.equal(r.applyAvailable,false);assert.equal(r.deploymentAuthorized,false);
     assert.equal(body.items.length,7);assert.ok(body.items.every(o=>o.kind!=='Namespace'));
     assert.equal(body.items.find(o=>o.kind==='Deployment'&&o.metadata.name==='backend').spec.template.spec.containers[0].image,review.applications.backend);
+    assert.ok(body.items.filter(o=>o.kind==='Deployment').every(o=>o.spec.template.spec.containers[0].imagePullPolicy==='Never'));
 });
 test('Cross-namespace template rejected',()=>{const t=template();t.items[1].metadata.namespace='default';assert.throws(()=>plan(t),{message:'CROSS_NAMESPACE_RESOURCE'});});
 test('Unexpected cluster resource rejected',()=>{const t=template();t.items[1].kind='ClusterRole';assert.throws(()=>plan(t),{message:'UNEXPECTED_PROD_RESOURCE'});});

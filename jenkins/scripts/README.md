@@ -156,6 +156,33 @@ observation. The returned eligibility is still BLOCKED. Backup, restore,
 mutation, post-deployment verification and manual recovery require a separate
 approved execution path.
 
+## PROD delivery modules (2026-12-23)
+
+`prod-control.js` provides a PROD-specific, protected-mount lease. It does not
+issue approvals. The fixed approval mount `/run/capstone/prod-approvals` must
+be root-owned and read-only; `/var/lib/capstone/prod-deployment-state` must be
+private to UID1000 on persistent Linux storage. Keep DEV mounts and retained
+locks separate. Approval binds source, release, scan binding, manifest, target
+UIDs, database identity/fingerprint, backup and staging evidence. Maximum
+validity is 15 minutes. A root reviewer attests to the five review results;
+the record is not a cryptographic signature or independent scan verification.
+
+`adapters/prod-apply.js` accepts only a branded lease returned by that module.
+It revalidates approval/release freshness and target identity, requires exact
+cached images on all three nodes, performs server dry-run and bounded apply,
+then checks rollout, actual Pod image descriptor/config identity, read-only
+HTTP and DB fingerprint. Planner workloads use imagePullPolicy Never.
+Image transport, credential distribution, approval issuance, backup/restore
+and automatic rollback are outside this adapter. Failed executions retain
+the lock. Successful completion archives owner/result receipts without deletion.
+
+Pure suites `prod-control.test.js` and `prod-apply.test.js` run in CI preflight.
+`prod-control.fs.test.js` and `prod-apply.fs.test.js` require isolated protected
+fixture mounts and must never run against live state. Apply filesystem tests
+use mocked infrastructure transports; they do not establish rollout acceptance.
+Real PROD control-plane provisioning and actual application deployment remain
+pending. The existing DEV-only contracts have not been replaced.
+
 ## Manual source rollback
 
 Before merge, leave the feature branch intact. Switch back only from a clean
