@@ -27,7 +27,7 @@ function target(service, revision) {
 }
 
 // Only the summary goes to Jenkins. Never print scanner stdout or stderr.
-function scan(service, revision, run) {
+function scan(service, revision, run, retainReport) {
     const image = target(service, revision);
     const result = run('docker', [
         'run', '--rm', '-v', '/var/run/docker.sock:/var/run/docker.sock',
@@ -46,7 +46,12 @@ function scan(service, revision, run) {
             (r.Vulnerabilities === undefined ||
              (Array.isArray(r.Vulnerabilities) && r.Vulnerabilities.length === 0))),
         'UNVERIFIED_SCAN_RESULTS');
-    return {image, imageId: id, reportDigest: digest(result.stdout)};
+    const summary={image, imageId: id, reportDigest: digest(result.stdout)};
+    if(retainReport!==undefined){
+        check(typeof retainReport==='function','INVALID_SCAN_REPORT_SINK');
+        retainReport(result.stdout,summary);
+    }
+    return summary;
 }
 
 // Pin the exact bytes passed to the archiver. This is not deployment authorization.
@@ -178,7 +183,8 @@ if (require.main === module) {
             }
         } else {
             const rev = process.env[service.toUpperCase() + '_GIT_SHA'];
-            const summary = scan(service, rev, require('node:child_process').spawnSync);
+            const summary = scan(service, rev, require('node:child_process').spawnSync,
+                (raw,summary)=>require('./scan-evidence').recordScan(service,raw,summary,process.env));
             process.stdout.write(JSON.stringify(summary));
         }
     } catch (error) {

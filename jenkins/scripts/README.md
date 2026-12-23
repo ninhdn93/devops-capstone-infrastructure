@@ -228,6 +228,17 @@ directories; do not interpret fixtures as actual app deployments.
 
 ## Manual source rollback
 
+Scan evidence update: the scan CLI now retains the exact validated Trivy
+stdout bytes in private-mode per-build `ci-evidence/<build>/*.trivy.json`.
+The digest is the same one in the scan summary/binding; JSON is not rewritten.
+Unknown build contexts, symlink directories, ownership/mode mismatch and
+overwrite attempts fail closed. Jenkins archives the two reports before
+publication. Publishing additionally retains the exact authenticated remote
+backend/frontend manifest bytes after release/binding validation. Docker auth
+files and expanded runtime configuration are never archived. Artifact review
+does not grant deployment authorization; the protected reviewer/executor path
+must still verify registry, raw scan, infrastructure, backup and target evidence.
+
 Before merge, leave the feature branch intact. Switch back only from a clean
 checkout. The commands below do not change running services or remote refs.
 

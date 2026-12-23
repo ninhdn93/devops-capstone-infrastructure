@@ -40,6 +40,8 @@ pipeline {
                     node jenkins/scripts/staging-control.test.js
                     node jenkins/scripts/kind-image-cache.test.js
                     node jenkins/scripts/kind-image-transport.test.js
+                    node jenkins/scripts/scan-evidence.test.js
+                    node jenkins/scripts/release-evidence.test.js
                 '''
             }
         }
@@ -224,6 +226,11 @@ pipeline {
                     echo 'Frontend container security scan PASSED.'
                 }
                 echo 'CONTAINER SECURITY GATE PASSED.'
+                archiveArtifacts(
+                    artifacts: "ci-evidence/${env.BUILD_NUMBER}/*.trivy.json",
+                    fingerprint: true,
+                    allowEmptyArchive: false
+                )
             }
         }
 
@@ -374,6 +381,8 @@ pipeline {
                         export BACKEND_REFERENCE FRONTEND_REFERENCE
 
                         node jenkins/scripts/scan-binding.js release
+                        node jenkins/scripts/scan-evidence.js manifests
+                        node jenkins/scripts/scan-evidence.js attest
 
                         test -s release-images.json
                         test -s scan-binding.json
@@ -388,6 +397,12 @@ pipeline {
 
                 archiveArtifacts(
                     artifacts: 'release-images.json,scan-binding.json',
+                    fingerprint: true,
+                    allowEmptyArchive: false,
+                    onlyIfSuccessful: true
+                )
+                archiveArtifacts(
+                    artifacts: "ci-evidence/${env.BUILD_NUMBER}/*.manifest.json",
                     fingerprint: true,
                     allowEmptyArchive: false,
                     onlyIfSuccessful: true

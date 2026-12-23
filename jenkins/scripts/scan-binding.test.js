@@ -99,9 +99,15 @@ test('Pipeline invokes both scans and archives both artifacts', () => {
     for (const service of ['backend', 'frontend']) {
         assert.ok(pipeline.includes('node jenkins/scripts/scan-binding.js ' + service));
     }
-    assert.ok(pipeline.includes("artifacts: 'release-images.json,scan-binding.json'"));
+    const artifactsPosition=pipeline.indexOf("artifacts: 'release-images.json,scan-binding.json'");
+    assert.ok(artifactsPosition>0);
     const position = pipeline.indexOf('node jenkins/scripts/scan-binding.js release');
-    assert.ok(position > 0 && position < pipeline.indexOf('archiveArtifacts('));
+    const releaseArchive=pipeline.lastIndexOf('archiveArtifacts(',artifactsPosition);
+    assert.ok(position>0&&position<releaseArchive);
+    // Raw scans are archived before publication; release artifacts still cannot
+    // be archived before exact release/binding generation.
+    assert.ok(pipeline.indexOf('*.trivy.json')<pipeline.indexOf("stage('GHCR Image Push')"));
+    assert.ok(pipeline.includes('node jenkins/scripts/scan-evidence.js manifests'));
 });
 function mockFiles(f, files) {
     return {
