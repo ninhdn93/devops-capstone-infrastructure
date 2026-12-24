@@ -52,7 +52,7 @@ pipeline {
                     deleteDir()
                     // Exact tested security fix; preserve frontend master.
                     checkout([$class: 'GitSCM',
-                        branches: [[name: 'ce3ad5e68f678772016505c57b346a708b88672a']],
+                        branches: [[name: '66b40062fb7ac0e7a5544a4a34c51d1187497925']],
                         userRemoteConfigs: [[url: 'https://github.com/ninhdn93/devops-bootcamp-todolist-frontend.git']]
                     ])
                 }
