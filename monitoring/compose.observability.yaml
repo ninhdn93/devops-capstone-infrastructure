@@ -1,0 +1,73 @@
+name: capstone-observability
+services:
+  prometheus:
+    mem_limit: 384m
+    cpus: 1.0
+    image: ${PROMETHEUS_IMAGE:?Set a reviewed digest-pinned image}
+    # Prometheus storage retention removes old blocks; review this behavior before apply.
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [tools, dev]
+    restart: unless-stopped
+  node-exporter:
+    mem_limit: 64m
+    cpus: 0.25
+    image: ${NODE_EXPORTER_IMAGE:?Set a reviewed digest-pinned image}
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+    networks: [tools]
+    restart: unless-stopped
+  loki:
+    mem_limit: 512m
+    cpus: 1.0
+    image: ${LOKI_IMAGE:?Set a reviewed digest-pinned image}
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./loki/config.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    networks: [tools]
+    restart: unless-stopped
+  alloy:
+    mem_limit: 256m
+    cpus: 0.5
+    image: ${ALLOY_IMAGE:?Set a reviewed digest-pinned image}
+    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    networks: [tools]
+    restart: unless-stopped
+  grafana:
+    mem_limit: 384m
+    cpus: 0.5
+    image: ${GRAFANA_IMAGE:?Set a reviewed digest-pinned image}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports: ["127.0.0.1:3002:3000"]
+    networks: [tools]
+    restart: unless-stopped
+networks:
+  tools:
+  dev:
+    external: true
+    name: ${DEV_NETWORK_NAME:?Set the verified existing DEV network}
+volumes:
+  prometheus_data:
+  loki_data:
+  alloy_data:
+  grafana_data:
+secrets:
+  grafana_admin_password:
+    file: ${GRAFANA_ADMIN_PASSWORD_FILE:?Use a private file outside Git}

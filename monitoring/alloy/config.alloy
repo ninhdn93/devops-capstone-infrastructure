@@ -1,0 +1,31 @@
+discovery.docker "capstone" {
+  host = "unix:///var/run/docker.sock"
+}
+discovery.relabel "capstone" {
+  targets = discovery.docker.capstone.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex = "capstone-(dev|prod)"
+    action = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex = "capstone-(dev|prod)"
+    target_label = "environment"
+    replacement = "$1"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label = "service"
+  }
+}
+loki.source.docker "capstone" {
+  host = "unix:///var/run/docker.sock"
+  targets = discovery.relabel.capstone.output
+  forward_to = [loki.write.local.receiver]
+}
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

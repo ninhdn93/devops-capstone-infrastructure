@@ -1,0 +1,5 @@
+# Review only. Applying this recreates the backend container; DB is untouched
+# by Compose, but application startup executes its existing idempotent schema DDL.
+services:
+  backend:
+    image: ${METRICS_BACKEND_IMAGE_ID:?Set the reviewed local CI image identity}
