@@ -1,32 +1,32 @@
 # DevOps Capstone — Automated 3-Tier Application Deployment
 
-A hands-on DevOps portfolio project implementing containerized application deployment, CI/CD automation, Kubernetes orchestration, and centralized observability.
+A hands-on DevOps portfolio project implementing containerized application deployment, security-hardened CI/CD automation, Kubernetes (Kind) orchestration, and centralized observability.
 
 ## Project Overview
 
-This project deploys a three-tier To-Do application consisting of:
+This project deploys a three-tier To-Do application fronted by an Nginx reverse proxy:
 
-- **Frontend:** Next.js 14 / React / TypeScript
-- **Backend:** Node.js / Express / TypeScript
-- **Database:** PostgreSQL 17
-- **Containerization:** Docker and Docker Compose
-- **CI/CD:** Jenkins (planned)
-- **Production orchestration:** Kubernetes with Kind (planned)
-- **Observability:** Prometheus, Grafana, and Loki (planned integration)
+- **Reverse Proxy:** Nginx (Alpine, digest-pinned)
+- **Frontend:** Next.js 16 / React 19 / TypeScript (same-origin `/api` routing)
+- **Backend:** Node.js 22 / Express / TypeScript / PostgreSQL client + Prometheus `/metrics`
+- **Database:** PostgreSQL (Alpine, hardened `su-exec` entrypoint)
+- **Containerization:** Docker & Docker Compose (`compose.dev.yaml` + `compose.metrics.overlay.yaml`)
+- **CI/CD:** Jenkins LTS + custom inbound agent (`compose.jenkins.yaml`, `jenkins/Jenkinsfile`, Trivy scan binding, GHCR digest verification, and preflight contract gates)
+- **Production Orchestration:** Kubernetes with Kind (`kubernetes/`)
+- **Observability:** Prometheus, Node Exporter, Loki, Grafana Alloy, and Grafana (`monitoring/`)
 
 ## Architecture
 
 ```text
-Browser
+Browser (http://127.0.0.1:3001)
    |
    v
-Next.js Frontend (localhost:3001)
-   |
-   v
-Express Backend API (localhost:5000)
-   |
-   v
-PostgreSQL 17 (Private Docker Network)
+Nginx Reverse Proxy (:80)
+   |-- "/"               --> Next.js Frontend (:3000, internal)
+   |-- "/api/, /health, /ready" --> Express Backend API (:5000, internal)
+                                       |
+                                       +--> PostgreSQL (:5432, internal)
+                                       +--> Prometheus /metrics (scraped internally)
 ```
 
 ## Related Repositories
@@ -34,9 +34,7 @@ PostgreSQL 17 (Private Docker Network)
 - [Frontend](https://github.com/ninhdn93/devops-bootcamp-todolist-frontend)
 - [Backend API](https://github.com/ninhdn93/devops-bootcamp-todolist-backend-api)
 
-The application source is based on the DevOpsWay training repositories and is being improved through independent containerization, security, automation, deployment, and troubleshooting work.
-
-## Local Development Deployment
+## Local Development Deployment (DEV)
 
 ### Prerequisites
 
@@ -44,82 +42,61 @@ The application source is based on the DevOpsWay training repositories and is be
 - Docker Compose
 - Git
 
-### 1. Clone the repositories
+### 1. Configure environment variables
 
-Place the infrastructure, frontend, and backend repositories in the same parent directory.
-
-### 2. Build Docker images
-
-From the parent directory:
-
-```powershell
-docker build -t capstone-frontend:baseline ./devops-bootcamp-todolist-frontend
-docker build -t capstone-backend:baseline ./devops-bootcamp-todolist-backend-api
-```
-
-### 3. Configure environment variables
-
-Inside the infrastructure repository:
+Inside `devops-capstone-infrastructure`:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Replace `REPLACE_WITH_SECURE_PASSWORD` in `.env` with a strong, unique password.
+Replace `REPLACE_WITH_SECURE_PASSWORD` in `.env` with a strong, unique password. Never commit `.env` or real credentials.
 
-Never commit `.env` or real credentials.
-
-### 4. Start the application
+### 2. Start the pinned DEV stack
 
 ```powershell
-docker compose -f compose.dev.yaml up -d
-docker compose -f compose.dev.yaml ps
+docker compose --env-file .env --env-file release.dev.env -f compose.dev.yaml up -d
+docker compose --env-file .env --env-file release.dev.env -f compose.dev.yaml ps
 ```
 
-### 5. Access the application
+### 3. Access endpoints
 
-- Frontend: http://localhost:3001
-- Backend API: http://localhost:5000
-- Health: http://localhost:5000/health
-- Readiness: http://localhost:5000/ready
+- Application (via Nginx): `http://127.0.0.1:3001`
+- Nginx Health: `http://127.0.0.1:3001/nginx-health`
+- Backend Health / Readiness: `http://127.0.0.1:3001/health`, `http://127.0.0.1:3001/ready`
 
-### 6. Stop the application
+### 4. Stop the application
 
 ```powershell
-docker compose -f compose.dev.yaml down
+docker compose --env-file .env --env-file release.dev.env -f compose.dev.yaml down
 ```
 
-The PostgreSQL named volume is retained.
+The PostgreSQL named volume (`postgres_dev_data`) is retained.
 
-## Verification
+## CI/CD, Observability, and Kubernetes
 
-The following checks have been completed in the local lab:
-
-- Frontend and backend Docker images successfully built.
-- PostgreSQL initialized successfully.
-- Backend connected to PostgreSQL.
-- Health and readiness endpoints returned HTTP 200.
-- To-Do CRUD operations (Create, Read, Update, Delete) were verified.
-- PostgreSQL data persisted across container recreation.
+- **Jenkins CI**: See [compose.jenkins.yaml](compose.jenkins.yaml), [jenkins/Jenkinsfile](jenkins/Jenkinsfile), and [jenkins/scripts/README.md](jenkins/scripts/README.md).
+- **Observability Stack**: See [monitoring/README.md](monitoring/README.md) (Prometheus on `127.0.0.1:9090`, Grafana on `127.0.0.1:3002`, Loki, Alloy, Node Exporter).
+- **Kubernetes (Kind)**: See [kubernetes/README.md](kubernetes/README.md) for `capstone-prod` manifests and Kind configuration.
 
 ## Project Roadmap
 
-- [x] Local three-tier deployment using Docker Compose
-- [x] Application API and CRUD verification
-- [ ] Docker image security hardening
-- [ ] Automated tests and Jenkins CI/CD
-- [ ] Kubernetes Kind deployment
-- [ ] Infrastructure and application observability
-- [ ] Architecture diagrams and deployment evidence
+- [x] Local three-tier deployment using Docker Compose & Nginx reverse proxy
+- [x] Application API, CRUD verification, and automated tests (Vitest & Node.js test runner)
+- [x] Docker image security hardening & immutable GHCR digest pinning
+- [x] Jenkins CI pipeline with `npm audit`, Trivy scan binding, and preflight contract gates
+- [x] Observability stack (Prometheus, Node Exporter, Loki, Alloy, Grafana)
+- [x] Kubernetes (Kind) hardened workload and PostgreSQL templates
+- [ ] Production Kind database TLS / final PROD acceptance & live CD automation
 
 ## Security Considerations
 
-- Database credentials are injected through environment variables.
-- PostgreSQL is not published to the host.
-- Local application ports are bound to `127.0.0.1`.
-- Sensitive configuration files are excluded from Git.
+- Database credentials are injected through environment variables or out-of-band Secrets.
+- PostgreSQL, Backend `/metrics`, and internal services are not published directly to the host.
+- Local application, Jenkins, Prometheus, and Grafana ports bind strictly to `127.0.0.1`.
+- Sensitive configuration files (`.env`, `secrets/`) are excluded from Git.
 - Kubernetes example secrets contain placeholders only.
 
 ## Acknowledgements
 
-Application source repositories originate from the DevOpsWay bootcamp. This portfolio documents the deployment implementation, operational validation, troubleshooting, and subsequent DevOps improvements.
+Application source repositories originate from the DevOpsWay bootcamp. This portfolio documents the deployment implementation, security hardening, CI/CD automation, observability, and operational validation.
