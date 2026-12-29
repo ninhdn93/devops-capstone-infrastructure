@@ -26,3 +26,14 @@ recordManifests({...env,DOCKER_CONFIG:auth},root);
 for(const name of ['backend','frontend'])assert.deepEqual(fs.readFileSync(root+'/ci-evidence/900/'+name+'.manifest.json'),fs.readFileSync(auth+'/'+name+'.json'));
 console.log('PASS Manifest archive contains only exact digest-bound public files');
 console.log('SCAN_EVIDENCE_FILESYSTEM_TESTS=4/4 (isolated; retained; no deletion)');
+
+const scanOnlyEnv={JOB_NAME:'capstone-ci-git-trigger-test',BUILD_NUMBER:'901',BUILD_URL:'http://127.0.0.1:8085/job/capstone-ci-git-trigger-test/901/'};
+const scanOnlyRoot=fs.mkdtempSync('/teststate/evidence-scan-only-');
+recordScan('backend',raw,summary,scanOnlyEnv,scanOnlyRoot);
+assert.deepEqual(fs.readFileSync(scanOnlyRoot+'/ci-evidence/901/backend.trivy.json'),raw);
+const scanOnlyImages={};
+for(const name of ['backend','frontend']) scanOnlyImages[name]={digest:sha(Buffer.from('{"synthetic":"'+name+'"}'))};
+fs.writeFileSync(scanOnlyRoot+'/release-images.json',JSON.stringify({jobName:scanOnlyEnv.JOB_NAME,buildNumber:scanOnlyEnv.BUILD_NUMBER,images:scanOnlyImages}));
+assert.throws(()=>recordManifests({...scanOnlyEnv,DOCKER_CONFIG:auth},scanOnlyRoot),{message:'INVALID_SCAN_ARCHIVE_CONTEXT'});
+assert.equal(fs.existsSync(scanOnlyRoot+'/ci-evidence/901/backend.manifest.json'),false);
+console.log('PASS Scan-only job retains valid scan evidence but cannot archive release manifests');

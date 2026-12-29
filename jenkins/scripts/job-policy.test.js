@@ -28,6 +28,21 @@ function suite() {
             /INVALID_PUBLISH_CONTEXT/);
         count++;
     }
+    const scanJob='capstone-ci-git-trigger-test';
+    const scanUrl='https://ci.example/job/'+scanJob+'/12/';
+    assert.equal(policy.validScanBuildUrl(scanUrl,scanJob,'12'),true);
+    assert.equal(policy.allowed(scanJob),false);
+    assert.equal(policy.validBuildUrl(scanUrl,scanJob,'12'),false);
+    assert.throws(()=>policy.assertPublishContext({JOB_NAME:scanJob,BUILD_NUMBER:'12',BUILD_URL:scanUrl}),/INVALID_PUBLISH_CONTEXT/);
+    assert.throws(()=>policy.imageTag('backend','a'.repeat(40),scanJob,'12'),/INVALID_IMAGE_TAG_CONTEXT/);
+    for(const [url,name,build] of [
+        ['https://ci.example/job/other/12/',scanJob,'12'],
+        ['https://ci.example/job/'+scanJob+'/12/?x=1',scanJob,'12'],
+        ['https://user:pass@ci.example/job/'+scanJob+'/12/',scanJob,'12'],
+        ['https://ci.example/job/'+scanJob+'/012/',scanJob,'012'],
+        ['https://ci.example/job/other/12/','other','12']
+    ]) assert.equal(policy.validScanBuildUrl(url,name,build),false);
+    count++;
     const f = fixture();
     const r = JSON.parse(f.artifacts.releaseBytes);
     const old = JSON.parse(f.artifacts.bindingBytes);

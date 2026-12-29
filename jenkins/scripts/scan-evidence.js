@@ -20,8 +20,9 @@ function verifyArchivedScan(raw,expected){
             (Array.isArray(r.Vulnerabilities)&&r.Vulnerabilities.length===0))),'ARCHIVED_SCAN_FINDINGS_REJECTED');
     return {reportDigest:expected.reportDigest,imageId:expected.imageId,findings:0,rawBytesVerified:true};
 }
-function directory(env,root){
-    check(jobs.validBuildUrl(env.BUILD_URL,env.JOB_NAME,env.BUILD_NUMBER),'INVALID_SCAN_ARCHIVE_CONTEXT');
+function directory(env,root,scanOnly=false){
+    const valid=scanOnly ? jobs.validScanBuildUrl : jobs.validBuildUrl;
+    check(valid(env.BUILD_URL,env.JOB_NAME,env.BUILD_NUMBER),'INVALID_SCAN_ARCHIVE_CONTEXT');
     check(path.isAbsolute(root)&&fs.realpathSync(root)===root,'UNSAFE_SCAN_ARCHIVE_ROOT');
     let current=root;
     for(const name of ['ci-evidence',env.BUILD_NUMBER]){
@@ -40,7 +41,7 @@ function writeNew(file,raw){
 function recordScan(service,raw,summary,env,root=process.cwd()){
     check(['backend','frontend'].includes(service),'INVALID_SCAN_ARCHIVE_SERVICE');
     verifyArchivedScan(raw,summary);
-    const dir=directory(env,root);writeNew(path.join(dir,service+'.trivy.json'),raw);
+    const dir=directory(env,root,true);writeNew(path.join(dir,service+'.trivy.json'),raw);
     return {service,reportDigest:summary.reportDigest,exactBytesRetained:true};
 }
 function recordManifests(env,root=process.cwd()){

@@ -12,6 +12,16 @@ function validBuildUrl(value, job, build) {
             url.pathname === '/job/' + job + '/' + build + '/';
     } catch { return false; }
 }
+function validScanBuildUrl(value, job, build) {
+    if (validBuildUrl(value, job, build)) return true;
+    if (job !== 'capstone-ci-git-trigger-test' || typeof build !== 'string' || !/^[1-9][0-9]*$/.test(build)) return false;
+    try {
+        const url = new URL(value);
+        return typeof value === 'string' && ['http:', 'https:'].includes(url.protocol) &&
+            !url.username && !url.password && !url.search && !url.hash &&
+            url.pathname === '/job/' + job + '/' + build + '/';
+    } catch { return false; }
+}
 function assertPublishContext(env) {
     if (!validBuildUrl(env.BUILD_URL, env.JOB_NAME, env.BUILD_NUMBER)) {
         throw new Error('INVALID_PUBLISH_CONTEXT');
@@ -25,7 +35,7 @@ function imageTag(service, revision, job, build) {
     const suffix = job === 'capstone-ci-release' ? '-release-' + build : '';
     return 'ghcr.io/ninhdn93/capstone-' + service + ':' + revision + suffix;
 }
-module.exports = Object.freeze({allowed, validBuildUrl, assertPublishContext, imageTag});
+module.exports = Object.freeze({allowed, validBuildUrl, validScanBuildUrl, assertPublishContext, imageTag});
 if (require.main === module) {
     try {
         assertPublishContext(process.env);
